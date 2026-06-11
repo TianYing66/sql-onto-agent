@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Environment variables
+.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Vector store
+data/chroma_db/
+
+# Ontology export
+ontology/*.ttl
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Test outputs
+*.md.tmp
+report.md

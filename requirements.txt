@@ -1,0 +1,34 @@
+# Core
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+
+# Ontology & Semantic Web
+rdflib>=7.0.0
+networkx>=3.0
+
+# RAG & Vector Store
+chromadb>=0.4.0
+langchain>=0.1.0
+langchain-community>=0.1.0
+tiktoken>=0.5.0
+
+# SQL Parsing & Analysis
+sqlglot>=20.0.0
+sqlparse>=0.4.4
+sqlalchemy>=2.0.0
+
+# Database Connectors
+pymysql>=1.1.0
+psycopg2-binary>=2.9.0
+
+# LLM Client (OpenAI-compatible for DeepSeek)
+openai>=1.0.0
+
+# Web Framework
+fastapi>=0.109.0
+uvicorn>=0.27.0
+sse-starlette>=1.8.0
+
+# Utilities
+rich>=13.0.0
+tenacity>=8.0.0

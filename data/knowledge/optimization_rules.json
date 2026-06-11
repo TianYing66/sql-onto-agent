@@ -1,0 +1,112 @@
+[
+  {
+    "id": "rule_001",
+    "issue_type": "MissingIndex",
+    "name": "创建单列索引",
+    "description": "为 WHERE 子句中高选择性的列创建 BTREE 索引。选择性的标准：DISTINCT 值 / 总行数 > 10%。",
+    "sql_template": "CREATE INDEX idx_{table}_{col} ON {table}({col});",
+    "effectiveness": "high",
+    "example_before": "SELECT * FROM orders WHERE status = 'pending';",
+    "example_after": "CREATE INDEX idx_orders_status ON orders(status);\nSELECT * FROM orders WHERE status = 'pending';",
+    "prerequisites": ["确认列的区分度足够高", "写入负载可以接受索引维护开销"]
+  },
+  {
+    "id": "rule_002",
+    "issue_type": "MissingIndex",
+    "name": "创建复合索引",
+    "description": "覆盖 WHERE + JOIN + ORDER BY 多个列创建复合索引。列顺序原则：等值条件列在前，范围条件列在后，ORDER BY 列紧随其后。",
+    "sql_template": "CREATE INDEX idx_{table}_{cols} ON {table}({eq_col}, {range_col}, {order_col});",
+    "effectiveness": "high",
+    "example_before": "SELECT * FROM orders WHERE user_id = 100 AND create_time > '2024-01-01' ORDER BY total DESC;",
+    "example_after": "CREATE INDEX idx_orders_user_time_total ON orders(user_id, create_time, total);\nSELECT * FROM orders WHERE user_id = 100 AND create_time > '2024-01-01' ORDER BY total DESC;",
+    "prerequisites": ["了解查询的列使用模式", "不超过 5 列的宽索引"]
+  },
+  {
+    "id": "rule_003",
+    "issue_type": "FullTableScan",
+    "name": "创建覆盖索引",
+    "description": "创建包含 SELECT 所有列的索引，实现索引覆盖（Covering Index），避免回表查询。",
+    "sql_template": "CREATE INDEX idx_{table}_covering ON {table}({where_col}, {select_cols});",
+    "effectiveness": "high",
+    "example_before": "SELECT id, username, email FROM users WHERE status = 'active';",
+    "example_after": "CREATE INDEX idx_users_status_covering ON users(status, id, username, email);\nSELECT id, username, email FROM users WHERE status = 'active';",
+    "prerequisites": ["SELECT 列不宜过多", "索引大小可接受"]
+  },
+  {
+    "id": "rule_004",
+    "issue_type": "CorrelatedSubquery",
+    "name": "关联子查询改写为 JOIN",
+    "description": "将 SELECT 列表中的关联标量子查询改写为 LEFT JOIN，避免外层每行执行一次子查询。",
+    "sql_template": "SELECT {cols} FROM {table} t LEFT JOIN ({subquery}) derived ON t.id = derived.id;",
+    "effectiveness": "high",
+    "example_before": "SELECT u.*, (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) as cnt FROM users u;",
+    "example_after": "SELECT u.*, COALESCE(t.cnt, 0) as cnt\nFROM users u\nLEFT JOIN (SELECT user_id, COUNT(*) as cnt FROM orders GROUP BY user_id) t ON u.id = t.user_id;",
+    "prerequisites": ["确认改写后语义等价", "子查询中无外部引用的剩余部分"]
+  },
+  {
+    "id": "rule_005",
+    "issue_type": "ImplicitConversion",
+    "name": "消除隐式类型转换",
+    "description": "确保 WHERE 条件中比较的两侧类型完全一致，避免数据库对列做隐式类型转换导致索引失效。",
+    "sql_template": "-- 确保类型匹配\nSELECT * FROM {table} WHERE varchar_col = '{value}';  -- 字符串列用字符串值\nSELECT * FROM {table} WHERE int_col = {value};           -- 数字列用数字值",
+    "effectiveness": "high",
+    "example_before": "SELECT * FROM user_logs WHERE phone = 13800001111;  -- phone 为 varchar(20)",
+    "example_after": "SELECT * FROM user_logs WHERE phone = '13800001111';  -- 正确：使用字符串值",
+    "prerequisites": ["确认列的实际数据类型"]
+  },
+  {
+    "id": "rule_006",
+    "issue_type": "CartesianJoin",
+    "name": "添加 JOIN 条件",
+    "description": "为缺少 ON 条件的 JOIN 添加正确的关联条件。隐式 JOIN（逗号分隔的表名）和显式 CROSS JOIN 容易漏写 WHERE 中的关联条件。",
+    "sql_template": "SELECT {cols}\nFROM {table1} t1\n{JOIN_TYPE} {table2} t2 ON t1.{fk_col} = t2.{pk_col};",
+    "effectiveness": "high",
+    "example_before": "SELECT * FROM orders o, users u WHERE o.create_time > '2024-01-01';",
+    "example_after": "SELECT * FROM orders o\nJOIN users u ON o.user_id = u.id\nWHERE o.create_time > '2024-01-01';",
+    "prerequisites": ["确认两张表的关联字段"]
+  },
+  {
+    "id": "rule_007",
+    "issue_type": "FullTableScan",
+    "name": "OR 条件改写为 UNION",
+    "description": "将 WHERE 中的 OR 条件拆分为 UNION ALL，每个分支可独立使用最优索引。注意使用 UNION ALL（不去重）以提升性能，仅当各分支结果可能存在重复时使用 UNION。",
+    "sql_template": "SELECT * FROM {table} WHERE {cond1}\nUNION ALL\nSELECT * FROM {table} WHERE {cond2} AND NOT ({cond1});",
+    "effectiveness": "high",
+    "example_before": "SELECT * FROM products WHERE category_id = 5 OR price < 100;",
+    "example_after": "SELECT * FROM products WHERE category_id = 5\nUNION ALL\nSELECT * FROM products WHERE price < 100 AND category_id != 5;",
+    "prerequisites": ["各 OR 条件对应的单列索引已存在", "确认结果集不需要去重"]
+  },
+  {
+    "id": "rule_008",
+    "issue_type": "FullTableScan",
+    "name": "大偏移量分页优化",
+    "description": "将深度分页改写为延迟关联：先在覆盖索引上定位主键 ID（轻量），再回表取完整数据。",
+    "sql_template": "SELECT t.*\nFROM {table} t\nJOIN (SELECT {pk} FROM {table} ORDER BY {order_col} LIMIT {offset}, {limit}) tmp\nON t.{pk} = tmp.{pk};",
+    "effectiveness": "high",
+    "example_before": "SELECT * FROM users ORDER BY create_time DESC LIMIT 20 OFFSET 50000;",
+    "example_after": "SELECT u.* FROM users u\nJOIN (SELECT id FROM users ORDER BY create_time DESC LIMIT 20 OFFSET 50000) tmp\nON u.id = tmp.id;",
+    "prerequisites": ["主键/排序列有索引", "优先使用游标分页"]
+  },
+  {
+    "id": "rule_009",
+    "issue_type": "StatisticsOutdated",
+    "name": "更新表统计信息",
+    "description": "手动执行 ANALYZE TABLE 更新优化器统计信息，确保执行计划选择准确。适用于大批量数据变更（如 ETL 导入）后统计信息延迟更新的场景。",
+    "sql_template": "ANALYZE TABLE {table};  -- MySQL\nANALYZE {table};        -- PostgreSQL",
+    "effectiveness": "medium",
+    "example_before": "-- 大批量导入后，查询突然变慢，EXPLAIN 显示使用了非预期的索引",
+    "example_after": "ANALYZE TABLE orders;  -- 更新统计信息后，优化器重新选择了正确的执行计划",
+    "prerequisites": ["确认是统计信息问题（而非索引问题）"]
+  },
+  {
+    "id": "rule_010",
+    "issue_type": "SuboptimalJoinOrder",
+    "name": "使用 STRAIGHT_JOIN 控制 JOIN 顺序",
+    "description": "当优化器选择了非最优的 JOIN 顺序时，使用 STRAIGHT_JOIN 强制按 FROM 子句中表的书写顺序进行连接。",
+    "sql_template": "SELECT STRAIGHT_JOIN {cols}\nFROM {small_table} t1\nJOIN {large_table} t2 ON t1.id = t2.fk_id;",
+    "effectiveness": "medium",
+    "example_before": "SELECT * FROM big_table b JOIN small_table s ON b.key = s.id;",
+    "example_after": "SELECT STRAIGHT_JOIN * FROM small_table s JOIN big_table b ON s.id = b.key;",
+    "prerequisites": ["深入了解表数据量分布", "验证修改后性能确实提升"]
+  }
+]

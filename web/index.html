@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQL-Onto-Agent | 智能 SQL 诊断助手</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-inner">
+                <h1>🧠 SQL-Onto-Agent</h1>
+                <span class="subtitle">基于本体知识图谱的智能 SQL 诊断与优化</span>
+                <div class="header-badges">
+                    <span class="badge badge-ontology">本体推理</span>
+                    <span class="badge badge-rag">RAG 增强</span>
+                    <span class="badge badge-agent">多智能体</span>
+                    <span class="badge badge-llm">国产大模型</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main -->
+        <main class="main">
+            <!-- Left: Input Panel -->
+            <section class="panel input-panel">
+                <div class="panel-header">
+                    <h2>📝 输入 SQL</h2>
+                    <div class="panel-actions">
+                        <select id="dbSystem" class="select-sm">
+                            <option value="MySQL">MySQL</option>
+                            <option value="PostgreSQL">PostgreSQL</option>
+                        </select>
+                        <label class="toggle-label">
+                            <input type="checkbox" id="useLLM">
+                            <span>AI 增强</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="sql-section">
+                    <label>SQL 语句 <span class="required">*</span></label>
+                    <textarea id="sqlInput" class="code-input" placeholder="请输入待诊断的 SQL 语句...
+
+示例：
+SELECT * FROM orders o
+JOIN users u
+WHERE u.name LIKE '%张%'
+AND o.create_time > '2024-01-01'
+ORDER BY o.amount DESC
+LIMIT 100 OFFSET 10000;" rows="8"></textarea>
+                </div>
+
+                <div class="sql-section">
+                    <label>EXPLAIN 输出 <span class="optional">(可选)</span></label>
+                    <textarea id="explainInput" class="code-input" placeholder="粘贴 EXPLAIN 输出..." rows="5"></textarea>
+                </div>
+
+                <div class="sql-section">
+                    <label>问题描述 <span class="optional">(可选)</span></label>
+                    <input id="userQuery" class="text-input" placeholder="例如：这条 SQL 执行超过 10 秒，请帮我诊断...">
+                </div>
+
+                <div class="action-row">
+                    <button id="btnDiagnose" class="btn btn-primary" onclick="runDiagnose()">
+                        🔍 完整诊断
+                    </button>
+                    <button id="btnQuick" class="btn btn-secondary" onclick="runQuickDiagnose()">
+                        ⚡ 快速诊断
+                    </button>
+                    <button id="btnClear" class="btn btn-ghost" onclick="clearAll()">
+                        🗑️ 清空
+                    </button>
+                </div>
+
+                <!-- Quick Examples -->
+                <div class="examples-section">
+                    <h3>📋 示例 SQL（点击载入）</h3>
+                    <div class="examples-grid" id="examplesGrid">
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right: Result Panel -->
+            <section class="panel result-panel">
+                <div class="panel-header">
+                    <h2>📊 诊断报告</h2>
+                    <div class="panel-actions">
+                        <button class="btn btn-sm btn-ghost" onclick="copyReport()">📋 复制</button>
+                    </div>
+                </div>
+
+                <div id="resultContainer" class="result-container">
+                    <div class="empty-state">
+                        <div class="empty-icon">🧠</div>
+                        <h3>SQL-Onto-Agent 就绪</h3>
+                        <p>在左侧输入 SQL 语句，点击「完整诊断」开始分析</p>
+                        <div class="feature-list">
+                            <div class="feature-item">🔍 SQL 结构解析与问题检测</div>
+                            <div class="feature-item">🧠 数据库运维本体语义推理</div>
+                            <div class="feature-item">🚨 故障模式智能匹配</div>
+                            <div class="feature-item">🔧 优化策略精准推荐</div>
+                            <div class="feature-item">🤖 大模型深度分析（可选）</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Loading -->
+                <div id="loadingState" class="loading-state hidden">
+                    <div class="spinner"></div>
+                    <p>正在分析中...</p>
+                </div>
+
+                <!-- Stats -->
+                <div id="ontoStats" class="onto-stats hidden">
+                    <h3>📈 本体知识库统计</h3>
+                    <div id="statsContent"></div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="footer">
+            <p>SQL-Onto-Agent v1.0 | 基于 RDF/OWL 本体论 + 国产开源大模型 |
+               <a href="/api/docs" target="_blank">API Docs</a>
+            </p>
+        </footer>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

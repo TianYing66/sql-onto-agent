@@ -1,0 +1,38 @@
+[
+  {
+    "id": "fault_001",
+    "title": "死锁排查与预防",
+    "content": "死锁（Deadlock）是 InnoDB 中两个或多个事务相互等待对方持有的锁而无限期阻塞的现象。死锁发生的四个必要条件：互斥、持有并等待、不可剥夺、循环等待。排查方法：1. 查看 SHOW ENGINE INNODB STATUS 中的 LATEST DETECTED DEADLOCK 段落，重点关注 WAITING FOR THIS LOCK TO BE GRANTED 和 HOLDS THE LOCK 信息；2. 开启 innodb_print_all_deadlocks = ON 将所有死锁信息写入错误日志；3. 使用 performance_schema 跟踪锁获取历史。预防措施：1. 所有事务以相同的顺序访问表和行；2. 尽量缩短事务，将非数据库操作移出事务；3. 为外键列添加索引（外键更新会在父表上加锁）；4. 在 RR 隔离级别下注意间隙锁导致的死锁；5. 考虑使用 READ COMMITTED 隔离级别减少间隙锁。",
+    "metadata": {"category": "锁问题", "db": "MySQL", "severity": "critical"}
+  },
+  {
+    "id": "fault_002",
+    "title": "主从复制延迟诊断",
+    "content": "MySQL 主从复制延迟是读写分离架构中常见的问题。诊断方法：1. 在从库执行 SHOW SLAVE STATUS，查看 Seconds_Behind_Master（注意：此为近似值，可能不准）；2. 检查 Slave_IO_Running 和 Slave_SQL_Running 是否均为 Yes；3. 查看 Relay_Log_Pos 和 Exec_Master_Log_Pos 的差异；4. MySQL 8.0 使用 performance_schema.replication_applier_status_by_worker 查看并行复制状态。常见原因及解决：1. 主库大事务——拆分大事务；2. 从库硬件性能不足——升级或增加 slave_parallel_workers；3. 从库上有慢查询——优化或分流；4. 网络延迟——检查带宽和延迟；5. binlog 格式为 ROW 时大 UPDATE/DELETE 产生大量 binlog——考虑 MIXED 格式。使用 pt-heartbeat 监控真实延迟。",
+    "metadata": {"category": "复制问题", "db": "MySQL", "severity": "high"}
+  },
+  {
+    "id": "fault_003",
+    "title": "连接数耗尽应急处理",
+    "content": "数据库连接数耗尽（Too many connections）是严重生产故障。应急流程：1. 如果还有连接可用，执行 SHOW PROCESSLIST 查看当前连接状态，重点关注 Command 列（Sleep/Sending data/Locked）；2. 大量 Sleep 连接——检查应用连接池是否释放连接；3. 大量 Sending data——可能有慢 SQL 堆积；4. 大量 Locked——存在锁等待问题；5. 如果所有连接都被占满，需要临时调大 max_connections 并重启（或通过 extra_port 连接 MySQL 8.0+）；6. 紧急 KILL 长时间运行的查询或空闲连接。根本解决：1. 设置 wait_timeout / interactive_timeout 合理值；2. 应用层连接池配置合理最大连接数；3. 设置 max_execution_time 限制单条 SQL 最大执行时间；4. 增加监控告警（连接数使用率 > 80% 告警）。",
+    "metadata": {"category": "连接问题", "db": "MySQL", "severity": "critical"}
+  },
+  {
+    "id": "fault_004",
+    "title": "Buffer Pool 命中率低",
+    "content": "InnoDB Buffer Pool 是 MySQL 最重要的内存结构，缓存数据页和索引页。Buffer Pool 命中率低会导致大量物理 I/O，查询性能严重下降。诊断：1. 计算命中率 = (Innodb_buffer_pool_read_requests - Innodb_buffer_pool_reads) / Innodb_buffer_pool_read_requests，健康值 > 99%；2. 查看 Innodb_buffer_pool_pages_free / total 了解空闲页比例；3. 查看 Innodb_buffer_pool_reads 的绝对值增长趋势。常见原因：1. Buffer Pool 配置过小——热数据集应能放入 Buffer Pool；2. 大量全表扫描污染缓存——优化查询添加索引；3. 备份或 ETL 操作扫描大量冷数据——考虑分离读写实例；4. 临时表/排序操作使用磁盘——增大 tmp_table_size 和 sort_buffer_size。",
+    "metadata": {"category": "内存问题", "db": "MySQL", "severity": "high"}
+  },
+  {
+    "id": "fault_005",
+    "title": "磁盘 I/O 瓶颈排查",
+    "content": "磁盘 I/O 瓶颈表现为查询响应慢、TPS 低、数据库 CPU 大量时间花在 I/O 等待上。诊断：1. 操作系统层面：iostat -x 1 查看 %util（接近 100% 说明 I/O 饱和），await（I/O 平均等待时间）；2. MySQL 层面：SHOW ENGINE INNODB STATUS 查看 Pending writes/reads，Innodb_data_pending_fsyncs；3. 查看 InnoDB 的 IO 相关状态变量；4. 通过 performance_schema 定位 I/O 密集的表。优化方案：1. 升级到 SSD/NVMe——最直接有效的方案；2. 增大 Buffer Pool 提升缓存命中率；3. 优化慢 SQL——减少读取的数据量是关键；4. 配置 innodb_io_capacity 匹配硬件能力；5. 将 redo log、数据文件、binlog 分散到不同磁盘；6. 考虑归档历史数据减轻主库负担。",
+    "metadata": {"category": "硬件问题", "db": "MySQL", "severity": "critical"}
+  },
+  {
+    "id": "fault_006",
+    "title": "统计信息过期导致执行计划错误",
+    "content": "数据库优化器依赖统计信息（表行数、索引基数、数据分布等）来选择最优执行计划。统计信息过期会导致优化器做出错误决定（如本该用索引却选了全表扫描）。MySQL 的统计信息默认在表中 10% 数据变更后自动更新（innodb_stats_auto_recalc），但在大批量数据操作后可能不及时。诊断：1. 比较 EXPLAIN 中 rows 估算值与表实际行数；2. 比较 SHOW INDEX 中 Cardinality 与 DISTINCT 值的实际数量；3. 使用 FORCE INDEX 强制走某个索引，对比性能差异判断是否是执行计划问题。解决方案：执行 ANALYZE TABLE 手动更新统计信息；对于频繁大批量变更的表，设置 STATS_PERSISTENT 和 STATS_AUTO_RECALC；PostgreSQL 中确保 autovacuum 正常运行，必要时执行 VACUUM ANALYZE。",
+    "metadata": {"category": "执行计划", "db": "MySQL,PostgreSQL", "severity": "medium"}
+  }
+]

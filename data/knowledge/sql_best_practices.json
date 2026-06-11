@@ -1,0 +1,74 @@
+[
+  {
+    "id": "bp_001",
+    "title": "索引设计原则",
+    "content": "索引设计核心原则：1) 为 WHERE、JOIN、ORDER BY 中的列创建索引；2) 高选择性列优先放在复合索引前面；3) 避免在索引列上使用函数或计算；4) 覆盖索引可避免回表查询；5) 定期分析索引使用情况，删除未使用的索引；6) 字符串列考虑前缀索引减少索引大小。MySQL InnoDB 下主键索引为聚簇索引，二级索引叶子节点存储主键值，非主键查询需要回表。",
+    "metadata": {"category": "索引优化", "db": "MySQL,PostgreSQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_002",
+    "title": "EXPLAIN 输出解读指南",
+    "content": "MySQL EXPLAIN 关键字段解读：type 列从优到劣依次为 system > const > eq_ref > ref > range > index > ALL。在大表上出现 ALL（全表扫描）或 index（索引全扫描）通常需要优化。Extra 列中 Using filesort 表示需要额外排序操作，Using temporary 表示使用了临时表，Using index 表示覆盖索引（最优）。rows 列表示优化器估算的扫描行数。possible_keys 列出可用索引，key 为实际使用的索引。当 key 为 NULL 时说明未使用索引。PostgreSQL EXPLAIN ANALYZE 额外提供实际执行时间和行数。",
+    "metadata": {"category": "性能诊断", "db": "MySQL,PostgreSQL", "difficulty": "beginner"}
+  },
+  {
+    "id": "bp_003",
+    "title": "慢 SQL 优化流程",
+    "content": "慢 SQL 优化的标准流程：1. 开启慢查询日志（long_query_time 设置合理阈值）；2. 使用 pt-query-digest 或 mysqldumpslow 分析慢日志；3. 对典型慢 SQL 执行 EXPLAIN 分析执行计划；4. 检查是否走索引，type 是否合理；5. 检查是否因为 JOIN 顺序或子查询导致；6. 根据分析结果选择优化策略（加索引、改写 SQL、调整参数）；7. 优化后验证：执行 EXPLAIN 对比前后差异，实际压测确认性能提升。必要时考虑架构调整如读写分离、分库分表。",
+    "metadata": {"category": "性能优化", "db": "MySQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_004",
+    "title": "MySQL 锁机制与排查",
+    "content": "MySQL InnoDB 锁机制：行锁（Record Lock）、间隙锁（Gap Lock）、临键锁（Next-Key Lock）。锁等待排查步骤：1. SHOW ENGINE INNODB STATUS 查看 LATEST DETECTED DEADLOCK 段；2. SELECT * FROM information_schema.innodb_trx 查看活跃事务；3. SELECT * FROM information_schema.innodb_locks 查看当前锁信息；4. SELECT * FROM information_schema.innodb_lock_waits 查看锁等待关系；5. 使用 SELECT * FROM performance_schema.data_locks 和 data_lock_waits（MySQL 8.0+）。常见锁问题原因：未提交的事务、大事务、无索引导致的行锁升级为表锁、外键未加索引。",
+    "metadata": {"category": "故障诊断", "db": "MySQL", "difficulty": "advanced"}
+  },
+  {
+    "id": "bp_005",
+    "title": "SQL 子查询优化技术",
+    "content": "子查询优化是 SQL 性能调优的重要课题。关联子查询（Correlated Subquery）导致外层每行都执行一次内查询，是大数据量场景的性能杀手。优化手段：1. 优先将子查询改写为 JOIN，特别是关联子查询；2. IN 子查询改为 EXISTS 当内查询结果集较小时，反之亦然；3. NOT IN 改为 NOT EXISTS 或 LEFT JOIN ... WHERE IS NULL（NOT IN 在有 NULL 值时语义不同）；4. 将子查询结果物化为派生表（Derived Table）减少重复计算；5. 使用窗口函数替代部分子查询场景（排名、累计等）。MySQL 8.0 对子查询优化器做了大幅改进，但关联子查询仍是需要重点关注的性能瓶颈。",
+    "metadata": {"category": "SQL优化", "db": "MySQL,PostgreSQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_006",
+    "title": "大表分页优化方案",
+    "content": "大偏移量分页（OFFSET N）的性能问题：数据库需要扫描前 N 行再丢弃，偏移量越大越慢。优化方案：1. 延迟关联（Deferred Join）：先通过覆盖索引获取主键 ID，再回表获取完整数据 —— SELECT t.* FROM table t JOIN (SELECT id FROM table ORDER BY id LIMIT 100000, 20) tmp ON t.id = tmp.id；2. 游标分页：记录上一页最后一条记录的位置，WHERE id > last_id ORDER BY id LIMIT 20；3. 限制最大页数，引导用户使用搜索/筛选缩小范围；4. 对于大数据量导出场景，使用流式查询。业务上应优先采用游标分页或搜索替代深度分页。",
+    "metadata": {"category": "SQL优化", "db": "MySQL,PostgreSQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_007",
+    "title": "MySQL 配置参数优化",
+    "content": "MySQL 核心性能参数优化建议：innodb_buffer_pool_size — 设置为物理内存的 60-80%，这是最重要的性能参数；innodb_log_file_size — 较大值减少 checkpoint 频率但增加恢复时间，建议 512M-2G；innodb_flush_log_at_trx_commit — 1 最安全但影响写入性能，2 折中；sync_binlog — 配合 innodb_flush_log_at_trx_commit 使用；innodb_io_capacity — SSD 设置为 2000-5000，HDD 设置为 200-400；join_buffer_size — 全连接缓存，不宜过大（4M-8M）；sort_buffer_size — 排序缓存，按需分配；tmp_table_size / max_heap_table_size — 内存临时表上限；table_open_cache — 表缓存；thread_cache_size — 线程缓存。所有参数变更前应在测试环境验证。",
+    "metadata": {"category": "配置优化", "db": "MySQL", "difficulty": "advanced"}
+  },
+  {
+    "id": "bp_008",
+    "title": "PostgreSQL 查询优化要点",
+    "content": "PostgreSQL 查询优化要点：1. 使用 EXPLAIN (ANALYZE, BUFFERS) 获取详细的执行统计和缓冲区使用情况；2. 关注 Seq Scan（顺序扫描）— 大表上出现通常是缺少索引；3. 理解各类 Scan 节点：Index Scan、Index Only Scan、Bitmap Heap Scan；4. Nested Loop 适合小表驱动大表，Hash Join 适合两表都较大；5. 及时执行 ANALYZE 更新统计信息，autovacuum 确保其正常运作；6. work_mem 影响排序和哈希操作的内存使用；7. 使用部分索引（Partial Index）和表达式索引（Expression Index）优化特殊查询；8. BRIN 索引适合大表顺序数据。",
+    "metadata": {"category": "性能优化", "db": "PostgreSQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_009",
+    "title": "隐式类型转换的危害",
+    "content": "隐式类型转换（Implicit Type Conversion）是索引失效的常见原因。典型场景：1. varchar 列 = 数字值（如 WHERE phone = 13800001111 而不是 WHERE phone = '13800001111'）；2. 字符集不一致导致的转换（JOIN 的两个表字符集不同）；3. 不同数值类型比较（INT vs BIGINT, DECIMAL vs FLOAT）。MySQL 的类型转换优先级：字符串 > 数字，当字符串列与数字比较时，MySQL 会将字符串列转为数字，导致该列的索引无法使用。解决方法：确保比较的两侧类型一致、使用 CAST/CONVERT 显式转换、统一数据库和表的字符集。",
+    "metadata": {"category": "SQL优化", "db": "MySQL,PostgreSQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_010",
+    "title": "COUNT 查询优化",
+    "content": "COUNT 查询优化策略：1. COUNT(*) vs COUNT(1) vs COUNT(column) — COUNT(*) 和 COUNT(1) 性能相同，COUNT(column) 不统计 NULL 值且稍慢；2. MyISAM 的 COUNT(*) 无 WHERE 时可以瞬间返回（表级计数），InnoDB 需要全索引扫描；3. 对于大表频繁的 COUNT 需求，考虑使用汇总表/计数器表；4. 利用覆盖索引加速 COUNT 查询；5. 使用 EXPLAIN 的 rows 估算代替精确 COUNT（误差范围可接受时）；6. 分库分表后 COUNT 需要汇总各分片结果；7. 考虑使用 Redis 计数器或数据仓库进行统计。",
+    "metadata": {"category": "SQL优化", "db": "MySQL,PostgreSQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_011",
+    "title": "JOIN 查询的索引策略",
+    "content": "多表 JOIN 查询的索引策略：1. 确保每个 JOIN 的关联列都有索引；2. 驱动表的选择至关重要——优化器通常选择过滤后行数最少的表作为驱动表；3. 被驱动表的 JOIN 列必须有索引（否则嵌套循环的每次迭代都做全表扫描）；4. 复合索引的列顺序应匹配 WHERE 和 JOIN 的顺序；5. LEFT JOIN 时右表的过滤条件写在 ON 子句而非 WHERE 中效果更好；6. 多表 JOIN 时如优化器选择的连接顺序非最优，可使用 STRAIGHT_JOIN 或 optimizer hint 干预；7. 考虑将复杂 JOIN 拆分为多个简单查询在应用层组装。",
+    "metadata": {"category": "索引优化", "db": "MySQL,PostgreSQL", "difficulty": "intermediate"}
+  },
+  {
+    "id": "bp_012",
+    "title": "数据库连接池配置",
+    "content": "数据库连接池配置的关键考虑因素：1. 连接数是有限资源，max_connections 一般设置为实际需求 + 20% buffer；2. 连接池大小公式参考：pool_size = ((core_count * 2) + effective_spindle_count)；3. HikariCP 推荐公式：connections = ((cpu_cores * 2) + effective_disk_count)；4. 慢查询堆积是连接耗尽的主要原因之一——设置合理的 statement_timeout / max_execution_time；5. 应用层连接池必须小于数据库 max_connections（留出管理连接和缓冲空间）；6. 监控指标：活跃连接数、等待队列长度、获取连接平均耗时。连接池耗尽时的处理：快速失败（fail-fast）优于长时间等待。",
+    "metadata": {"category": "配置优化", "db": "MySQL,PostgreSQL", "difficulty": "advanced"}
+  }
+]
